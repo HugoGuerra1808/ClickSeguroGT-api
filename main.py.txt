@@ -1,0 +1,91 @@
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from typing import Dict
+import uuid
+
+app = FastAPI(
+    title="ClickSeguroGT API Demo",
+    description="API demo para transacciones seguras con ClickSeguroGT",
+    version="1.0.0"
+)
+
+# Simulación de base de datos en memoria
+transactions: Dict[str, dict] = {}
+
+# Modelos de datos
+class TransactionRequest(BaseModel):
+    comprador: str
+    vendedor: str
+    monto: float
+    producto: str
+
+class ConfirmRequest(BaseModel):
+    transaccion_id: str
+    usuario: str
+    evidencia: str  # puede ser un link de foto o texto
+
+class CodigoRequest(BaseModel):
+    transaccion_id: str
+    codigo: str
+
+# Crear nueva transacción
+@app.post("/crear-transaccion")
+def crear_transaccion(data: TransactionRequest):
+    transaccion_id = str(uuid.uuid4())
+    codigo_seguro = str(uuid.uuid4())[:6].upper()  # Código de 6 caracteres
+    transactions[transaccion_id] = {
+        "comprador": data.comprador,
+        "vendedor": data.vendedor,
+        "monto": data.monto,
+        "producto": data.producto,
+        "estado": "PENDIENTE",
+        "confirmaciones": [],
+        "codigo": codigo_seguro
+    }
+    return {
+        "mensaje": "Transacción creada y dinero custodiado por ClickSeguroGT",
+        "transaccion_id": transaccion_id,
+        "clicksegurocod": codigo_seguro
+    }
+
+# Confirmar entrega con evidencia
+@app.post("/confirmar-entrega")
+def confirmar_entrega(data: ConfirmRequest):
+    if data.transaccion_id not in transactions:
+        raise HTTPException(status_code=404, detail="Transacción no encontrada")
+    
+    transaccion = transactions[data.transaccion_id]
+    transaccion["confirmaciones"].append({
+        "usuario": data.usuario,
+        "evidencia": data.evidencia
+    })
+    
+    return {"mensaje": f"Confirmación recibida de {data.usuario}"}
+
+# Validar código de seguridad
+@app.post("/validar-codigo")
+def validar_codigo(data: CodigoRequest):
+    if data.transaccion_id not in transactions:
+        raise HTTPException(status_code=404, detail="Transacción no encontrada")
+    
+    transaccion = transactions[data.transaccion_id]
+    if data.codigo != transaccion["codigo"]:
+        raise HTTPException(status_code=400, detail="Código inválido")
+    
+    return {"mensaje": "Código validado con éxito"}
+
+# Liberar pago (cuando ambas partes confirman)
+@app.post("/liberar-pago/{transaccion_id}")
+def liberar_pago(transaccion_id: str):
+    if transaccion_id not in transactions:
+        raise HTTPException(status_code=404, detail="Transacción no encontrada")
+    
+    transaccion = transactions[transaccion_id]
+    if len(transaccion["confirmaciones"]) < 2:
+        raise HTTPException(status_code=400, detail="Faltan confirmaciones de ambas partes")
+    
+    transaccion["estado"] = "COMPLETADA"
+    return {
+        "mensaje": "Pago liberado al vendedor. Transacción completada con éxito.",
+        "transaccion": transaccion
+    }
